@@ -1,26 +1,26 @@
 import { randomBytes } from 'crypto'
 import { NextRequest, NextResponse } from 'next/server'
 import { GMAIL_SCOPES, googleConfigured } from '@/lib/gmail'
+import { MANAGE_ROLES, requireMember } from '@/lib/api-auth'
 
 /*
- * Start of the "connect your email" flow. Redirects the owner to
+ * Start of the "connect your email" flow. Returns the URL of
  * Google's consent screen (gmail.readonly, offline access so we get
  * a refresh token for scheduled scans). State + target restaurant
  * ride in an httpOnly cookie, verified in the callback.
  */
-export async function GET(req: NextRequest) {
-  const restaurantId = req.nextUrl.searchParams.get('restaurant_id')
-  const origin = req.nextUrl.origin
-  const settingsUrl = new URL('/dashboard/settings', origin)
-
+export async function POST(req: NextRequest) {
+  const { restaurant_id: restaurantId } = (await req.json().catch(() => ({}))) as {
+    restaurant_id?: string
+  }
+  // Connecting a mailbox to a restaurant: its owner/admin only. (This
+  // used to be a plain link anyone could open with any restaurant id.)
+  const access = await requireMember(req, restaurantId, MANAGE_ROLES)
+  if (!access.ok) return access.res
   if (!googleConfigured()) {
-    settingsUrl.searchParams.set('email', 'not_configured')
-    return NextResponse.redirect(settingsUrl)
+    return NextResponse.json({ error: 'Email connection is not configured on the server' }, { status: 503 })
   }
-  if (!restaurantId) {
-    settingsUrl.searchParams.set('email', 'failed')
-    return NextResponse.redirect(settingsUrl)
-  }
+  const origin = req.nextUrl.origin
 
   const state = randomBytes(16).toString('hex')
   const redirectUri = `${origin}/api/email/callback`
@@ -33,7 +33,9 @@ export async function GET(req: NextRequest) {
   authUrl.searchParams.set('prompt', 'consent')
   authUrl.searchParams.set('state', state)
 
-  const res = NextResponse.redirect(authUrl)
+  // The browser then navigates to `url`; the callback checks this
+  // cookie's state, which only this signed-in browser holds.
+  const res = NextResponse.json({ url: authUrl.toString() })
   res.cookies.set('mailbox_oauth_state', `${state}:${restaurantId}`, {
     httpOnly: true,
     secure: true,

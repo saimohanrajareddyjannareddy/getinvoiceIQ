@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { createClient } from '@supabase/supabase-js'
+import { requireMember } from '@/lib/api-auth'
 import { scanRestaurantMailbox } from '@/lib/email-scan'
 
 /*
@@ -14,9 +14,8 @@ export async function POST(req: NextRequest) {
   const { restaurant_id: restaurantId } = (await req.json()) as {
     restaurant_id?: string
   }
-  if (!restaurantId) {
-    return NextResponse.json({ error: 'restaurant_id required' }, { status: 400 })
-  }
+  const access = await requireMember(req, restaurantId)
+  if (!access.ok) return access.res
   if (!process.env.ANTHROPIC_API_KEY) {
     return NextResponse.json(
       { error: 'Invoice parsing is not configured on the server' },
@@ -24,9 +23,8 @@ export async function POST(req: NextRequest) {
     )
   }
 
-  const sb = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, serviceKey)
   try {
-    const result = await scanRestaurantMailbox(sb, restaurantId)
+    const result = await scanRestaurantMailbox(access.sb, restaurantId!)
     return NextResponse.json(result)
   } catch (e) {
     const message = e instanceof Error ? e.message : 'Scan failed'

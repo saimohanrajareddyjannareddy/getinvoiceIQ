@@ -1,6 +1,7 @@
 'use client'
 import { useEffect, useState } from 'react'
 import DeleteAccountBox from '@/components/DeleteAccountBox'
+import { authFetch } from '@/lib/auth-fetch'
 
 /**
  * TrialGate — the "ask for a card when the trial ends" screen.
@@ -56,7 +57,7 @@ export default function TrialGate({
   useEffect(() => {
     if (hasSubId) return
     const t = setInterval(() => {
-      fetch(`/api/billing/status?restaurant_id=${restaurantId}`)
+      authFetch(`/api/billing/status?restaurant_id=${restaurantId}`)
         .then((r) => r.json())
         .then((j) => {
           if (j.has_subscription) onSubscribed()
@@ -70,7 +71,7 @@ export default function TrialGate({
     setBusy(true)
     setMsg(null)
     try {
-      const resp = await fetch('/api/billing/checkout', {
+      const resp = await authFetch('/api/billing/checkout', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ restaurant_id: restaurantId }),

@@ -9,6 +9,7 @@ import {
   useState,
 } from 'react'
 import { useRestaurant } from '@/lib/restaurant'
+import { authFetch } from '@/lib/auth-fetch'
 
 /*
  * Activity store — the dashboard's memory for long-running work.
@@ -137,7 +138,7 @@ export function ActivityProvider({ children }: { children: React.ReactNode }) {
         try {
           const form = new FormData()
           form.append('file', file)
-          const resp = await fetch('/api/parse-invoice', { method: 'POST', body: form })
+          const resp = await authFetch('/api/parse-invoice', { method: 'POST', body: form })
           const json = await resp.json()
           if (!resp.ok) throw new Error(json.error || 'Parse failed')
           const items = json.items?.length ?? 0
@@ -176,7 +177,7 @@ export function ActivityProvider({ children }: { children: React.ReactNode }) {
       startedAt: Date.now(),
     })
     try {
-      const resp = await fetch('/api/email/scan', {
+      const resp = await authFetch('/api/email/scan', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ restaurant_id: restaurantId }),
@@ -212,7 +213,7 @@ export function ActivityProvider({ children }: { children: React.ReactNode }) {
       startedAt: Date.now(),
     })
     try {
-      const resp = await fetch('/api/clover-sync', {
+      const resp = await authFetch('/api/clover-sync', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ restaurant_id: restaurantId }),
