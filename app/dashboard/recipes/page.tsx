@@ -6,6 +6,7 @@ import { useRestaurant } from '@/lib/restaurant'
 import {
   calibrationHints,
   fetchCanonicalItems,
+  fetchInvoicedItemIds,
   fetchDishSales,
   fetchIngredientCosts,
   fetchIngredientSettings,
@@ -69,6 +70,7 @@ export default function RecipesPage() {
   const [dismissedCalib, setDismissedCalib] = useState<string[]>([])
 
   const [ingSettings, setIngSettings] = useState<Map<string, IngredientSetting>>(new Map())
+  const [invoicedIds, setInvoicedIds] = useState<Set<string>>(new Set())
   const [ingSettingsMissing, setIngSettingsMissing] = useState(false)
   const [unitSizeMissing, setUnitSizeMissing] = useState(false)
   const [needsPack, setNeedsPack] = useState<Set<string>>(new Set())
@@ -93,6 +95,9 @@ export default function RecipesPage() {
       fetchIngredientSettings(supabase, restaurantId),
     ])
     const packGaps = new Set<string>()
+    // Ingredients this restaurant has actually bought (its own invoices).
+    const invoiced = await fetchInvoicedItemIds(supabase, restaurantId)
+    setInvoicedIds(invoiced)
     const [dishList, recipeMap, purchaseMap, metaMap] = await Promise.all([
       fetchDishSales(supabase, restaurantId, 30),
       fetchRecipes(supabase, restaurantId),
@@ -579,6 +584,8 @@ export default function RecipesPage() {
     return [...names]
       .map((n) => canonByName.get(n))
       .filter((it): it is CanonicalItem => !!it)
+      // Only what THIS restaurant buys: the catalog is shared by all restaurants.
+      .filter((it) => invoicedIds.has(it.id) || needsPack.has(it.name))
       // Gloves, containers, soap never go on a plate.
       .filter((it) => !isNonFood(it.category))
       .map((item) => ({ item, cost: costs.get(item.name), needsPack: needsPack.has(item.name) }))

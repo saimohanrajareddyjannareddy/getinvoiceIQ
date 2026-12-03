@@ -227,6 +227,32 @@ export async function fetchRecipes(
   return map
 }
 
+/**
+ * Catalog item ids this restaurant has actually bought, from its own
+ * invoice lines. The catalog is shared by every restaurant, so this is
+ * what makes a list "this restaurant's ingredients". Paged, because
+ * PostgREST caps each response at 1,000 rows.
+ */
+export async function fetchInvoicedItemIds(
+  sb: SupabaseClient,
+  restaurantId: string
+): Promise<Set<string>> {
+  const ids = new Set<string>()
+  const PAGE = 1000
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await sb
+      .from('invoice_lines')
+      .select('canonical_item_id')
+      .eq('restaurant_id', restaurantId)
+      .not('canonical_item_id', 'is', null)
+      .range(from, from + PAGE - 1)
+    if (error || !data) break
+    for (const r of data as { canonical_item_id: string }[]) ids.add(r.canonical_item_id)
+    if (data.length < PAGE) break
+  }
+  return ids
+}
+
 export async function fetchCanonicalItems(
   sb: SupabaseClient
 ): Promise<CanonicalItem[]> {
