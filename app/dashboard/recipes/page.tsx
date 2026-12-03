@@ -6,7 +6,6 @@ import { useRestaurant } from '@/lib/restaurant'
 import {
   calibrationHints,
   fetchCanonicalItems,
-  fetchInvoicedItemIds,
   fetchDishSales,
   fetchIngredientCosts,
   fetchIngredientSettings,
@@ -32,8 +31,7 @@ import {
   type CalibrationHint,
   type VarianceRow,
 } from '@/lib/recipes'
-import IngredientSettingsCard from '@/components/IngredientSettingsCard'
-import { isNonFood } from '@/lib/food-cost'
+import Link from 'next/link'
 
 // Recipes & dish costing (stage 1): dishes come from POS sales,
 // the AI drafts a per-serving recipe from the restaurant's own
@@ -70,9 +68,6 @@ export default function RecipesPage() {
   const [dismissedCalib, setDismissedCalib] = useState<string[]>([])
 
   const [ingSettings, setIngSettings] = useState<Map<string, IngredientSetting>>(new Map())
-  const [invoicedIds, setInvoicedIds] = useState<Set<string>>(new Set())
-  const [ingSettingsMissing, setIngSettingsMissing] = useState(false)
-  const [unitSizeMissing, setUnitSizeMissing] = useState(false)
   const [needsPack, setNeedsPack] = useState<Set<string>>(new Set())
   const [meta, setMeta] = useState<Map<string, RecipeMeta>>(new Map())
   const [metaMissing, setMetaMissing] = useState(false)
@@ -95,9 +90,6 @@ export default function RecipesPage() {
       fetchIngredientSettings(supabase, restaurantId),
     ])
     const packGaps = new Set<string>()
-    // Ingredients this restaurant has actually bought (its own invoices).
-    const invoiced = await fetchInvoicedItemIds(supabase, restaurantId)
-    setInvoicedIds(invoiced)
     const [dishList, recipeMap, purchaseMap, metaMap] = await Promise.all([
       fetchDishSales(supabase, restaurantId, 30),
       fetchRecipes(supabase, restaurantId),
@@ -105,8 +97,6 @@ export default function RecipesPage() {
       fetchRecipeMeta(supabase, restaurantId),
     ])
     setIngSettings(settingsRes.settings)
-    setIngSettingsMissing(settingsRes.missing)
-    setUnitSizeMissing(settingsRes.unitSizeMissing)
     setNeedsPack(packGaps)
     const { error: metaProbeErr } = await supabase.from('recipe_meta').select('id').limit(1)
     setMetaMissing(!!metaProbeErr)
@@ -576,23 +566,6 @@ export default function RecipesPage() {
     if (unitKind(buyUnitOf(v.ingredient)) !== cost.baseKind) return null
     return (v.actualBase - v.theoreticalBase) * cost.costPerBase
   }
-  // Ingredients the recipes use (and case buys missing a pack size),
-  // for the pack-size & yield card. Gaps first, then A–Z.
-  const settingsRows = (() => {
-    const names = new Set<string>(needsPack)
-    for (const lines of recipes.values()) for (const l of lines) names.add(l.ingredient_name)
-    return [...names]
-      .map((n) => canonByName.get(n))
-      .filter((it): it is CanonicalItem => !!it)
-      // Only what THIS restaurant buys: the catalog is shared by all restaurants.
-      .filter((it) => invoicedIds.has(it.id) || needsPack.has(it.name))
-      // Gloves, containers, soap never go on a plate.
-      .filter((it) => !isNonFood(it.category))
-      .map((item) => ({ item, cost: costs.get(item.name), needsPack: needsPack.has(item.name) }))
-      .sort((a, b) =>
-        a.needsPack !== b.needsPack ? (a.needsPack ? -1 : 1) : a.item.name.localeCompare(b.item.name)
-      )
-  })()
   const hasConfirmedRecipe = [...recipes.values()].some((lines) =>
     lines.some((l) => l.confidence === 'user_confirmed' || l.confidence === 'ai_inferred')
   )
@@ -1091,16 +1064,20 @@ export default function RecipesPage() {
         </div>
       )}
 
-      {/* PACK SIZES & USABLE YIELD */}
+      {/* UNITS & CONVERSIONS — own page */}
       {!loading && restaurantId && (needsPack.size > 0 || recipes.size > 0) && (
-        <IngredientSettingsCard
-          restaurantId={restaurantId}
-          rows={settingsRows}
-          settings={ingSettings}
-          missing={ingSettingsMissing}
-          unitSizeMissing={unitSizeMissing}
-          onSaved={load}
-        />
+        <div className={`${card} mt-6 flex flex-wrap items-center justify-between gap-3`}>
+          <div>
+            <div className="font-serif text-[20px] text-ink">Units & conversions</div>
+            <p className="mt-1 text-[13px] text-ink-muted">
+              Pack sizes, what one invoice unit holds, and usable % now live on their own page.
+              {needsPack.size > 0 && ` ${needsPack.size} item${needsPack.size === 1 ? '' : 's'} still need a case size.`}
+            </p>
+          </div>
+          <Link href="/dashboard/units" className="rounded-md bg-pop px-4 py-2 text-[13px] font-semibold text-white">
+            Open Units →
+          </Link>
+        </div>
       )}
 
       {/* THEORETICAL VS ACTUAL */}
