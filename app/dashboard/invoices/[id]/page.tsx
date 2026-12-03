@@ -157,7 +157,7 @@ export default function InvoiceDetailPage() {
     }
     setPackError(null)
     setSaving(line.id)
-    const { error } = await supabase
+    const { data: updated, error } = await supabase
       .from('invoice_lines')
       .update({
         pack_count: pack.packs,
@@ -167,12 +167,21 @@ export default function InvoiceDetailPage() {
         fixed_unit: fixed.unit,
       })
       .eq('id', line.id)
+      .select('id')
     if (error) {
       setSaving(null)
       setPackError(
         error.message.includes('pack_count') || error.message.includes('fixed_')
           ? 'Pack fields are missing. Run sql/024_invoice_line_packs.sql in the Supabase SQL editor, then confirm again.'
           : `Couldn’t save: ${error.message}`
+      )
+      return
+    }
+    // An update the database blocks returns no error and no rows, so check for that.
+    if (!updated || updated.length === 0) {
+      setSaving(null)
+      setPackError(
+        'Not saved: the database did not allow this update. Run sql/025_invoice_lines_update_policy.sql in the Supabase SQL editor, then confirm again.'
       )
       return
     }
