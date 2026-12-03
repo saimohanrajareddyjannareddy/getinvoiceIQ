@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { createClient } from '@supabase/supabase-js'
+import { requireMember } from '@/lib/api-auth'
 import { stripeConfigured } from '@/lib/stripe'
 
 /*
@@ -12,12 +12,10 @@ import { stripeConfigured } from '@/lib/stripe'
 export async function GET(req: NextRequest) {
   const restaurantId = req.nextUrl.searchParams.get('restaurant_id')
   let hasSubscription = false
-  if (restaurantId && process.env.SUPABASE_SERVICE_KEY) {
-    const sb = createClient(
-      process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      process.env.SUPABASE_SERVICE_KEY
-    )
-    const { data } = await sb
+  if (restaurantId) {
+    const access = await requireMember(req, restaurantId)
+    if (!access.ok) return access.res
+    const { data } = await access.sb
       .from('restaurants')
       .select('stripe_subscription_id')
       .eq('id', restaurantId)

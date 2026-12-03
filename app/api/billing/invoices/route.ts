@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { createClient } from '@supabase/supabase-js'
+import { requireMember } from '@/lib/api-auth'
 import { getStripe, stripeConfigured } from '@/lib/stripe'
 
 /*
@@ -18,14 +18,9 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: 'Server billing is not configured' }, { status: 500 })
   }
   const restaurantId = req.nextUrl.searchParams.get('restaurant_id')
-  if (!restaurantId) {
-    return NextResponse.json({ error: 'restaurant_id required' }, { status: 400 })
-  }
-
-  const sb = createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.SUPABASE_SERVICE_KEY
-  )
+  const access = await requireMember(req, restaurantId)
+  if (!access.ok) return access.res
+  const sb = access.sb
   const { data: restaurant } = await sb
     .from('restaurants')
     .select('stripe_customer_id')

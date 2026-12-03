@@ -1,16 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { createClient } from '@supabase/supabase-js'
+import { requireMember } from '@/lib/api-auth'
 import { googleConfigured } from '@/lib/gmail'
 
 /* Settings reads this to render the connect/scan card honestly. */
 export async function GET(req: NextRequest) {
   const restaurantId = req.nextUrl.searchParams.get('restaurant_id')
   const base = { configured: googleConfigured(), connected: false }
-  const serviceKey = process.env.SUPABASE_SERVICE_KEY
-  if (!restaurantId || !serviceKey) return NextResponse.json(base)
-
-  const sb = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, serviceKey)
-  const { data, error } = await sb
+  if (!restaurantId) return NextResponse.json(base)
+  const access = await requireMember(req, restaurantId)
+  if (!access.ok) return access.res
+  const { data, error } = await access.sb
     .from('restaurant_settings')
     .select('mailbox_email, mailbox_connected_at, mailbox_last_scan_at')
     .eq('restaurant_id', restaurantId)

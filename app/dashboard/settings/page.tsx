@@ -4,6 +4,7 @@ import { supabase } from '@/lib/supabase'
 import { useRestaurant } from '@/lib/restaurant'
 import { CheckCircle, AlertCircle, Link2, Key, AlertTriangle, Trash2, CreditCard, X, Mail, MessageCircle } from 'lucide-react'
 import { useActivity } from '@/lib/activity'
+import { authFetch } from '@/lib/auth-fetch'
 
 type DeletionCounts = {
   invoice_files: number
@@ -179,14 +180,14 @@ export default function SettingsPage() {
   // has a subscription, plus the banner after a checkout round-trip.
   useEffect(() => {
     if (!restaurantId) return
-    fetch(`/api/billing/status?restaurant_id=${restaurantId}`)
+    authFetch(`/api/billing/status?restaurant_id=${restaurantId}`)
       .then((r) => r.json())
       .then((j) => {
         setBillingConfigured(!!j.configured)
         setHasSubscription(!!j.has_subscription)
       })
       .catch(() => {})
-    fetch(`/api/billing/invoices?restaurant_id=${restaurantId}`)
+    authFetch(`/api/billing/invoices?restaurant_id=${restaurantId}`)
       .then((r) => r.json())
       .then((j) => {
         if (Array.isArray(j.invoices)) setBillingHistory(j)
@@ -202,7 +203,7 @@ export default function SettingsPage() {
     setBillingBusy(true)
     setBillingMsg(null)
     try {
-      const resp = await fetch('/api/billing/checkout', {
+      const resp = await authFetch('/api/billing/checkout', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ restaurant_id: restaurantId }),
@@ -222,7 +223,7 @@ export default function SettingsPage() {
     setBillingBusy(true)
     setBillingMsg(null)
     try {
-      const resp = await fetch('/api/billing/portal', {
+      const resp = await authFetch('/api/billing/portal', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ restaurant_id: restaurantId }),
@@ -240,7 +241,7 @@ export default function SettingsPage() {
   // Email scan: server configuration + this restaurant's connection.
   useEffect(() => {
     if (!restaurantId) return
-    fetch(`/api/email/status?restaurant_id=${restaurantId}`)
+    authFetch(`/api/email/status?restaurant_id=${restaurantId}`)
       .then((r) => r.json())
       .then((j) => {
         setMailConfigured(!!j.configured)
@@ -353,7 +354,7 @@ export default function SettingsPage() {
 
   async function disconnectMail() {
     if (!restaurantId) return
-    await fetch('/api/email/disconnect', {
+    await authFetch('/api/email/disconnect', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ restaurant_id: restaurantId }),
@@ -362,6 +363,34 @@ export default function SettingsPage() {
     setMailEmail('')
     setMailLastScan(null)
     setMailMsg('Email disconnected.')
+  }
+
+  // Connect buttons ask the server first (owner/admin check), then
+  // open the Clover / Google page it returns.
+  const [connecting, setConnecting] = useState<'clover' | 'email' | null>(null)
+  async function startConnect(kind: 'clover' | 'email') {
+    if (!restaurantId || connecting) return
+    setConnecting(kind)
+    try {
+      const resp = await authFetch(kind === 'clover' ? '/api/clover/connect' : '/api/email/connect', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ restaurant_id: restaurantId }),
+      })
+      const json = await resp.json().catch(() => ({}))
+      if (resp.ok && json.url) {
+        window.location.href = json.url
+        return
+      }
+      const msg = json.error || 'Couldn’t start the connection. Try again.'
+      if (kind === 'clover') setCloverBanner(msg)
+      else setMailMsg(msg)
+    } catch {
+      const msg = 'Couldn’t start the connection. Check your internet and try again.'
+      if (kind === 'clover') setCloverBanner(msg)
+      else setMailMsg(msg)
+    }
+    setConnecting(null)
   }
 
   async function disconnectClover() {
@@ -552,12 +581,14 @@ export default function SettingsPage() {
               encrypted, and sales sync uses it automatically.
             </p>
             <div className="mt-3 flex flex-wrap items-center gap-2">
-              <a
-                href={`/api/clover/connect?restaurant_id=${restaurantId}`}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-pop px-3.5 py-1.5 text-[13px] font-medium text-white hover:bg-pop-hover transition"
+              <button
+                type="button"
+                onClick={() => startConnect('clover')}
+                disabled={connecting != null}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-pop px-3.5 py-1.5 text-[13px] font-medium text-white hover:bg-pop-hover disabled:opacity-50 transition"
               >
-                <Link2 size={13} /> Reconnect
-              </a>
+                <Link2 size={13} /> {connecting === 'clover' ? 'Opening Clover…' : 'Reconnect'}
+              </button>
               <button
                 onClick={disconnectClover}
                 disabled={disconnecting}
@@ -573,12 +604,15 @@ export default function SettingsPage() {
           </div>
         ) : oauthConfigured ? (
           <div className="mb-5">
-            <a
-              href={`/api/clover/connect?restaurant_id=${restaurantId}`}
-              className="inline-flex items-center gap-2 px-5 py-2.5 bg-pop text-white rounded-lg text-sm font-medium hover:bg-pop-hover transition"
+            <button
+              type="button"
+              onClick={() => startConnect('clover')}
+              disabled={connecting != null}
+              className="inline-flex items-center gap-2 px-5 py-2.5 bg-pop text-white rounded-lg text-sm font-medium hover:bg-pop-hover disabled:opacity-50 transition"
             >
-              <Link2 size={15} /> Connect with Clover{oauthEnv === 'sandbox' ? ' (sandbox)' : ''}
-            </a>
+              <Link2 size={15} />{' '}
+              {connecting === 'clover' ? 'Opening Clover…' : `Connect with Clover${oauthEnv === 'sandbox' ? ' (sandbox)' : ''}`}
+            </button>
             <p className="text-xs text-ink-muted mt-2">
               Recommended — you approve access on Clover&apos;s own site, no token copying.
               Or paste a token manually below.
@@ -813,12 +847,14 @@ export default function SettingsPage() {
             </div>
           </div>
         ) : mailConfigured ? (
-          <a
-            href={`/api/email/connect?restaurant_id=${restaurantId ?? ''}`}
-            className="inline-block bg-ink text-white text-sm font-medium px-4 py-2 rounded-[9px] hover:bg-black"
+          <button
+            type="button"
+            onClick={() => startConnect('email')}
+            disabled={connecting != null}
+            className="inline-block bg-ink text-white text-sm font-medium px-4 py-2 rounded-[9px] hover:bg-black disabled:opacity-50"
           >
-            Connect Gmail
-          </a>
+            {connecting === 'email' ? 'Opening Google…' : 'Connect Gmail'}
+          </button>
         ) : (
           <p className="text-sm text-ink-muted">
             Email scanning isn’t switched on yet — it will appear here once it’s ready.

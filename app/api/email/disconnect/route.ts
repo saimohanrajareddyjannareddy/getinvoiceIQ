@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { createClient } from '@supabase/supabase-js'
+import { MANAGE_ROLES, requireMember } from '@/lib/api-auth'
 
 /* Disconnect the mailbox: wipe the stored token and connection. */
 export async function POST(req: NextRequest) {
@@ -10,11 +10,10 @@ export async function POST(req: NextRequest) {
   const { restaurant_id: restaurantId } = (await req.json()) as {
     restaurant_id?: string
   }
-  if (!restaurantId) {
-    return NextResponse.json({ error: 'restaurant_id required' }, { status: 400 })
-  }
-  const sb = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, serviceKey)
-  const { error } = await sb
+  // Changing connections: owner/admin only.
+  const access = await requireMember(req, restaurantId, MANAGE_ROLES)
+  if (!access.ok) return access.res
+  const { error } = await access.sb
     .from('restaurant_settings')
     .update({
       mailbox_provider: null,

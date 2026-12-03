@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { createClient } from '@supabase/supabase-js'
+import { MANAGE_ROLES, requireMember } from '@/lib/api-auth'
 import { getStripe, resolvePriceId, stripeConfigured } from '@/lib/stripe'
 
 /*
@@ -18,14 +18,11 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Server billing is not configured' }, { status: 500 })
   }
   const { restaurant_id } = await req.json()
-  if (!restaurant_id) {
-    return NextResponse.json({ error: 'restaurant_id required' }, { status: 400 })
-  }
-
-  const sb = createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.SUPABASE_SERVICE_KEY
-  )
+  // Subscribing creates the Stripe customer and asks for a card:
+  // owner/admin only.
+  const access = await requireMember(req, restaurant_id, MANAGE_ROLES)
+  if (!access.ok) return access.res
+  const sb = access.sb
   const { data: restaurant, error } = await sb
     .from('restaurants')
     .select('id, name, stripe_customer_id, trial_ends_at')

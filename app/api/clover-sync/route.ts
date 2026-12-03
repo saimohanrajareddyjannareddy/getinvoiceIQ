@@ -1,9 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { createClient } from '@supabase/supabase-js'
+import { requireMember } from '@/lib/api-auth'
 import { CloverSyncError, syncRestaurantClover } from '@/lib/clover-sync'
 
-const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL!
-const SUPABASE_SERVICE_KEY = process.env.SUPABASE_SERVICE_KEY!
 
 /**
  * Manual sync (Settings → Sync now). The work lives in
@@ -11,18 +9,11 @@ const SUPABASE_SERVICE_KEY = process.env.SUPABASE_SERVICE_KEY!
  * (app/api/clover/sync-all) so the two paths can't drift.
  */
 export async function POST(req: NextRequest) {
-  if (!SUPABASE_SERVICE_KEY) {
-    return NextResponse.json({ error: 'SUPABASE_SERVICE_KEY not set' }, { status: 500 })
-  }
-
   const { restaurant_id } = await req.json()
-  if (!restaurant_id) {
-    return NextResponse.json({ error: 'restaurant_id required' }, { status: 400 })
-  }
-
-  const sb = createClient(SUPABASE_URL, SUPABASE_SERVICE_KEY)
+  const access = await requireMember(req, restaurant_id)
+  if (!access.ok) return access.res
   try {
-    const r = await syncRestaurantClover(sb, restaurant_id)
+    const r = await syncRestaurantClover(access.sb, restaurant_id)
     return NextResponse.json({
       count: r.count,
       daily_days: r.dailyDays,
