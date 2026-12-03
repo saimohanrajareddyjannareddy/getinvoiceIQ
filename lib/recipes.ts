@@ -228,27 +228,51 @@ export async function fetchRecipes(
 }
 
 /**
- * Catalog item ids this restaurant has actually bought, from its own
- * invoice lines. The catalog is shared by every restaurant, so this is
- * what makes a list "this restaurant's ingredients". Paged, because
- * PostgREST caps each response at 1,000 rows.
+ * Catalog item ids this restaurant has bought on invoices dated within
+ * the last `days` days. The catalog is shared by every restaurant, so
+ * this is what makes a list "this restaurant's ingredients" — and the
+ * time window keeps old, one-off purchases from cluttering it.
+ * Paged in both steps, because PostgREST caps responses at 1,000 rows.
  */
 export async function fetchInvoicedItemIds(
   sb: SupabaseClient,
-  restaurantId: string
+  restaurantId: string,
+  days = 90,
+  today: Date = new Date()
 ): Promise<Set<string>> {
-  const ids = new Set<string>()
   const PAGE = 1000
+  const since = new Date(today.getTime() - days * 86400000).toISOString().slice(0, 10)
+
+  // 1) This restaurant's invoices in the window.
+  const headerIds: string[] = []
   for (let from = 0; ; from += PAGE) {
     const { data, error } = await sb
-      .from('invoice_lines')
-      .select('canonical_item_id')
+      .from('invoice_headers')
+      .select('id')
       .eq('restaurant_id', restaurantId)
-      .not('canonical_item_id', 'is', null)
+      .gte('invoice_date', since)
       .range(from, from + PAGE - 1)
     if (error || !data) break
-    for (const r of data as { canonical_item_id: string }[]) ids.add(r.canonical_item_id)
+    for (const r of data as { id: string }[]) headerIds.push(r.id)
     if (data.length < PAGE) break
+  }
+
+  // 2) The catalog items on those invoices, in chunks of 100 invoices.
+  const ids = new Set<string>()
+  for (let i = 0; i < headerIds.length; i += 100) {
+    const chunk = headerIds.slice(i, i + 100)
+    for (let from = 0; ; from += PAGE) {
+      const { data, error } = await sb
+        .from('invoice_lines')
+        .select('canonical_item_id')
+        .eq('restaurant_id', restaurantId)
+        .in('header_id', chunk)
+        .not('canonical_item_id', 'is', null)
+        .range(from, from + PAGE - 1)
+      if (error || !data) break
+      for (const r of data as { canonical_item_id: string }[]) ids.add(r.canonical_item_id)
+      if (data.length < PAGE) break
+    }
   }
   return ids
 }
