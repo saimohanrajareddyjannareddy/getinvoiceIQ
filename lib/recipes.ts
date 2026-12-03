@@ -242,6 +242,7 @@ export async function fetchInvoicedItemIds(
 ): Promise<Set<string>> {
   const PAGE = 1000
   const since = new Date(today.getTime() - days * 86400000).toISOString().slice(0, 10)
+  const until = today.toISOString().slice(0, 10)
 
   // 1) This restaurant's invoices in the window.
   const headerIds: string[] = []
@@ -251,6 +252,8 @@ export async function fetchInvoicedItemIds(
       .select('id')
       .eq('restaurant_id', restaurantId)
       .gte('invoice_date', since)
+      // A future-dated invoice (a misread date) must not keep old items in the window.
+      .lte('invoice_date', until)
       .range(from, from + PAGE - 1)
     if (error || !data) break
     for (const r of data as { id: string }[]) headerIds.push(r.id)
