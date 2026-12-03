@@ -42,7 +42,7 @@ type Header = {
   total: number
 }
 
-type Source = 'saved' | 'remembered' | 'from name' | 'weight' | 'needs pack'
+type Source = 'saved' | 'remembered' | 'from name' | 'needs pack'
 type Resolved = { pack: Pack | null; source: Source }
 type Draft = { packs: string; size: string; unit: PackUnit }
 
@@ -62,14 +62,12 @@ const SOURCE_LABEL: Record<Source, string> = {
   saved: 'saved',
   remembered: 'remembered',
   'from name': 'from name',
-  weight: 'by weight',
   'needs pack': 'enter pack',
 }
 const SOURCE_STYLE: Record<Source, string> = {
   saved: 'bg-green-100 text-green-700',
   remembered: 'bg-green-100 text-green-700',
   'from name': 'bg-blue-100 text-blue-700',
-  weight: 'bg-gray-100 text-gray-600',
   'needs pack': 'bg-amber-100 text-amber-800',
 }
 
@@ -129,9 +127,6 @@ export default function InvoiceDetailPage() {
     }
     const remembered = header ? memory.get(packKey(header.vendor, line.item_name)) : undefined
     if (remembered) return { pack: remembered, source: 'remembered' }
-    if ((line.purchase_unit || '').toLowerCase() === 'lb') {
-      return { pack: { packs: 1, size: 1, unit: 'lb' }, source: 'weight' }
-    }
     const fromName = suggestPack(line.item_name, line.purchase_unit)
     if (fromName) return { pack: fromName, source: 'from name' }
     return { pack: null, source: 'needs pack' }
@@ -258,7 +253,7 @@ export default function InvoiceDetailPage() {
     const r = resolve(line)
     const d = draftFor(line, r)
     const fixed = fixedTotal(lineUnits(line), { packs: Number(d.packs) || 0, size: Number(d.size) || 0, unit: d.unit })
-    const isSaved = r.source === 'saved' || r.source === 'remembered' || r.source === 'weight'
+    const isSaved = r.source === 'saved' || r.source === 'remembered'
     const changed = drafts[line.id] !== undefined
     return (
       <div className="flex flex-wrap items-center gap-1.5">
